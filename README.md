@@ -50,6 +50,8 @@ Download the code, open a terminal in its folder and run `./setup.sh`. It instal
 
 Run **`setup-pi.bat`** / `./setup-pi.sh` to build and install the game on a Raspberry Pi over your network, or **`setup-android.bat`** / `./setup-android.sh` to build one self-contained Android app (and install it on a phone connected by USB). They download what they need and ask before anything big. No PC at all? `docs/ANDROID_ON_DEVICE.md` builds everything on the Android device itself, in Termux.
 
+The Android app's icon is a plain placeholder. For your own, put a picture named `android-icon.png` (or `.jpg` / `.webp`) next to `setup-android.bat` before running it; a square one is best, as anything else is cropped to a square from its middle. (By hand: `build_apk.py --icon <picture>`.)
+
 **Updating to a new version** (no full rebuild needed)
 
 1. Run **`setup.bat`** (or `./setup.sh`). It first checks GitHub and, if there is a newer version, offers to install it: with `git pull` in a git checkout, or by downloading the latest files and replacing the ones that differ (the old copies are kept in `build/update-backup/`; unzipping a new ZIP over the old folder works too). `setup.bat update` does only that check. Your finished game folders (`Super3DXPlus-Export`, `Super3DXPlus-JP`), your saves and the tools the setup downloaded (`.super3dx`) are never touched.

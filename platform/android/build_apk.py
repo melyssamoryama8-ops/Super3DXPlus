@@ -2,13 +2,14 @@
 """Builds the Android app (the same as build.sh, in Python, so it also runs on Windows and macOS): an arm64-v8a APK for Android 9+, Vulkan through
 src's GLES calls translated by platform/android/vkgl.c, AAudio sound. No Gradle: the SDK's build-tools and the NDK.
 
-    python platform/android/build_apk.py --sdk <Android SDK> --jdk <JDK 17> --out <file.apk> [--pkg com.wmmt.port.export --label "Name"] [--embed <data folder>]
+    python platform/android/build_apk.py --sdk <Android SDK> --jdk <JDK 17> --out <file.apk> [--pkg com.wmmt.port.export --label "Name"] [--embed <data folder>] [--icon <picture>]
 
   --sdk    the Android SDK (build-tools 35 or newer, a platform, an NDK in ndk/)
   --jdk    a JDK 17 or newer (javac, keytool)
   --embed  put the converted data folder inside the APK (one self-contained file of about 1 GB; the app copies it to its own storage on first start)
   --pkg / --label   another application id and name, so two builds (Japan, Export) install side by side
   --novk   OpenGL ES 3 instead of Vulkan
+  --icon   a picture for the app's icon (PNG, JPG or WebP, square is best: cropped to a square from its middle); without it a plain placeholder
   --keystore  the signing key (made if it does not exist). An update only installs over an app signed with the SAME key, so keep it.
 
 Needs the generated sources (build.py gensrc <game folder>) and tools/vkprogs. It installs nothing."""
@@ -93,8 +94,41 @@ def fetch_android_jar(dest):
             f.write(z.read(name))
 
 
-def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None):
+# the launcher icon at each screen density (Android picks the one for the screen: a single small one is blurred on a phone's)
+ICON_DENSITIES = (("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192))
+
+
+def icon_picture(path):
+    """the picture for --icon, opened and cropped to a square from its middle (any PNG, JPG, WebP or BMP Pillow reads)"""
+    from PIL import Image
+    if not os.path.isfile(path):
+        raise SystemExit("the icon picture %s does not exist" % path)
+    try:
+        im = Image.open(path)
+        im.load()
+    except Exception as e:
+        raise SystemExit("the icon picture %s could not be read (%s): use a PNG, JPG or WebP" % (path, e))
+    im = im.convert("RGBA")
+    side = min(im.size)
+    left, top = (im.width - side) // 2, (im.height - side) // 2
+    return im.crop((left, top, left + side, top + side))
+
+
+def icon_mipmaps(path, res):
+    """res/mipmap-<density>/icon.png from the picture"""
+    from PIL import Image
+    im = icon_picture(path)
+    for density, n in ICON_DENSITIES:
+        d = os.path.join(res, "mipmap-" + density)
+        os.makedirs(d, exist_ok=True)
+        im.resize((n, n), Image.LANCZOS).save(os.path.join(d, "icon.png"), optimize=True)
+
+
+def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keystore=None, work=None, jobs=None, android_jar=None, icon=None):
     work = work or os.path.join(ROOT, "build", "android")
+    if icon:
+        icon_picture(icon)  # (a picture that will not do: said now, not after the compile)
+        say("app icon: " + icon)
     if TERMUX and not sdk:  # (the tools came with `pkg install`: no SDK folder, no NDK; the platform's android.jar is a download)
         bt = plat = ndk = host = llvm = None
         android_jar = android_jar or os.environ.get("ANDROID_JAR") or os.path.join(ROOT, ".super3dx", "android", "android.jar")
@@ -152,12 +186,14 @@ def build(sdk, jdk, out_apk, pkg=None, label=None, embed=None, vulkan=True, keys
     class_files = [os.path.join(dp, f) for dp, _, fn in os.walk(classes) for f in fn if f.endswith(".class")]
     run([tool(bt, "d8"), "--min-api", str(API), "--lib", android_jar, "--output", os.path.join(work, "apk")] + class_files, env=env)
 
-    icon = os.path.join(ROOT, "data", "icon", "Icon-76@2x.png")  # a plain placeholder unless you put your own artwork there
-    if not os.path.isfile(icon):
-        os.makedirs(os.path.dirname(icon), exist_ok=True)
-        run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
-    os.makedirs(os.path.join(work, "res", "mipmap"), exist_ok=True)
-    shutil.copy(icon, os.path.join(work, "res", "mipmap", "icon.png"))
+    # the app's icon: --icon's picture, else data/icon/Icon-76@2x.png, else a plain placeholder (no artwork of anyone's)
+    if not icon:
+        icon = os.path.join(ROOT, "data", "icon", "Icon-76@2x.png")
+        if not os.path.isfile(icon):
+            os.makedirs(os.path.dirname(icon), exist_ok=True)
+            run([sys.executable, os.path.join(ROOT, "tools", "dev", "placeholder_icon.py"), icon], env=env)
+    shutil.rmtree(os.path.join(work, "res"), ignore_errors=True)  # (an earlier build's icons)
+    icon_mipmaps(icon, os.path.join(work, "res"))
     res_zip = os.path.join(work, "res.zip")
     run([tool(bt, "aapt2"), "compile", "--dir", os.path.join(work, "res"), "-o", res_zip], env=env)
     manifest = os.path.join(ROOT, "platform", "android", "AndroidManifest.xml")
@@ -229,13 +265,14 @@ def main():
     ap.add_argument("--embed")
     ap.add_argument("--novk", action="store_true")
     ap.add_argument("--keystore")
+    ap.add_argument("--icon", help="a picture for the app's icon (PNG, JPG or WebP; cropped to a square from its middle). Without it: a plain placeholder")
     ap.add_argument("--android-jar", help="Termux only: the Android platform's android.jar (downloaded to .super3dx/android/ when not given)")
     a = ap.parse_args()
     if TERMUX and not a.jdk:
         a.jdk = os.environ.get("JAVA_HOME") or os.path.join(os.environ["PREFIX"], "lib", "jvm", "java-17-openjdk")
     if not a.jdk or (not a.sdk and not TERMUX):
         raise SystemExit("give --sdk (or set ANDROID_HOME) and --jdk (or set JAVA_HOME)")
-    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar)
+    build(a.sdk, a.jdk, a.out, a.pkg, a.label, a.embed, not a.novk, a.keystore, android_jar=a.android_jar, icon=a.icon)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,12 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## Unreleased
+
+- **Story: the cars only a movie shows drive in it (issue 76).** A realtime movie's cars were matched to the race's rivals by their ECarType, but the arcade's model for a movie car is the select's car in that slot (clEffStoryType::getCar), whatever type the movie's period gives. Export's episode 81 lists Ishida's car as the Japanese Gemballa (type 3) in its movie while its race and model are the Subaru SVX: the movie ran with no car. A movie car with no rival of its type now takes the rival in its slot, and one in neither (episode 27's Supra, Aizawa's, beside Gachan's Hiace) its type's own model, loaded for the movie; the log names it.
+- **Android: an icon of your own (issue 78).** A picture named `android-icon.png` (or `.jpg` / `.webp`) next to setup-android becomes the app's icon (`build_apk.py --icon <picture>` by hand): cropped to a square from its middle and packed at each screen density (48 to 192 px), where the placeholder was one 152 px picture for every screen. Without one the icon is the plain placeholder as before; `.gitignore` keeps the picture out of the repository.
+- **PC: the mouse pointer shows over the F4 and F5 panels.** It hid all through a race, so the physics and steering-filter panels' rows could not be clicked; it now stays while either is open.
+
 ## 1.1.2
 
 Versus is unchanged (protocol 173): 1.1.0, 1.1.1 and 1.1.2 players race together.

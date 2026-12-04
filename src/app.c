@@ -2353,6 +2353,7 @@ void app_menu_action(int act) {
 
 float app_speed_kmh(void) { return G.car.speed * 3.6f; } /* (the harness's cruise: MT3DX_AUTODRIVE_KMH) */
 int app_racing(void) { return !G.in_menu && !G.paused && !G.menu.finish && !(G.menu.ending == 2); }
+int app_panel_open(void) { return G.hud.tune_open || G.hud.phys; } /* (the F5 steering filter or F4 physics panel over the race: the PC player shows the pointer) */
 int app_fullscreen(void) { return G.menu.fullscreen; }
 void app_set_fullscreen(int on) {
   if (G.menu.fullscreen == (on != 0)) return;
@@ -3840,6 +3841,37 @@ static void movie_open(int select, int race, const int *rows, int n_rows) {
       G.movie_paint[k] = G.rival_paint[i];
       break;
     }
+    /* No rival of its type: the arcade's model is the select's car in that slot (clEffStoryType::getCar(k), whatever the period's
+     * ECarType says), so the race's rival in slot k. Export's episode 81 shows Ishida's car, the Japanese Gemballa (type 3) in its
+     * movie's table but the Subaru SVX (type 26) in its race and its model (issue 76): matched by type, no car drove in the movie */
+    for (int i = 0; mv->cars[k] && !G.movie_model[k] && i < n_rows && i < G.n_rival; ++i) {
+      if (used[i] || RIVALDB[rows[i]].slot != k) continue;
+      used[i] = 1;
+      cars[k] = G.race_rv[i];
+      cars[k].type = (unsigned)mv->cars[k]; /* (the movie's own type for its trails, as the arcade's Init gets it) */
+      G.movie_model[k] = G.rival_model[i];
+      G.movie_pack[k] = G.rival_pack[i];
+      G.movie_paint[k] = G.rival_paint[i];
+    }
+    /* Nor in that slot: a car only the movie shows (episode 27's Supra, Aizawa's, beside Gachan's Hiace), its type's own model from
+     * another select, loaded now */
+    for (int j = 0; mv->cars[k] && !G.movie_model[k] && j < RIVALDB_N; ++j) {
+      if (RIVALDB[j].type != mv->cars[k]) continue;
+      int paint, pack = rival_look(j, &paint);
+      if (pack < 0) continue;
+      pack_load_now(pack, paint != 0);
+      load_sync(NULL); /* (car_pack sees it loaded) */
+      G.movie_model[k] = car_pack(pack);
+      if (!G.movie_model[k]) continue;
+      G.movie_pack[k] = pack;
+      G.movie_paint[k] = paint;
+      int base_paint, base = rival_base(j, &base_paint);
+      for (int t = 0; base >= 0 && t < 6; ++t) cars[k].tyres[t] = CARDB_TYRES[base][t];
+      cars[k].spokes = base >= 0 ? (int)CARDB_TYRES[base][6] : 5;
+      cars[k].character = RIVALDB[j].character;
+      fprintf(stderr, "story movie: car %d (type %d) is %s, not in the race\n", k + 1, mv->cars[k], RIVALDB[j].name);
+    }
+    if (mv->cars[k] && !G.movie_model[k]) fprintf(stderr, "story movie: car %d (type %d) has no model\n", k + 1, mv->cars[k]);
   }
   car_cutin_stop();
   hud_story_cut_file(NULL);

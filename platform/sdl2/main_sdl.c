@@ -779,7 +779,7 @@ static int game(void *arg) {
       if (act == 2) ShellExecuteA(NULL, "open", app_save_folder(), NULL, NULL, SW_SHOWNORMAL); /* (log.txt is in it) */
 #endif
     }
-    P.cursor_hide = app_racing();
+    P.cursor_hide = app_racing() && !app_panel_open(); /* (the pointer stays for the F4 / F5 panels, which take clicks) */
     pad_rumble_frame();
     wheel_frame(); /* (a wheel's forces, wheel.c) */
     /* the attract loop's movies (movie.c: data_dir/intro.wmv, playdemo.wmv, tutorial.wmv); one that is not there ends at once */
