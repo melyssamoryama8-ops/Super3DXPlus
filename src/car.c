@@ -1195,7 +1195,7 @@ static void shake_from(const float in[3], float out[3]) {
 #define SHAKE_PASS 3.0f /* (units: about 40 cm) */
 #define SHAKE_STOP 7.0f
 static void shake_filter(car_state *c) {
-  if ((shake_tenths >= 10 && !shake_slow) || M32(STATE) >= 4) { /* (and no smoothing once the race is over, play states 4 and up: the finish's cameras are the arcade's own moves around the car, and a filter that follows it a fifth of a second late only makes it wobble; issue 41) */
+  if (!shake_slow || M32(STATE) >= 4) { /* (only smooth motion's first-person lock filters the finished camera now: CAMERA SHAKE scales the arcade's shake itself, camera_call) */ /* (and no smoothing once the race is over, play states 4 and up: the finish's cameras are the arcade's own moves around the car, and a filter that follows it a fifth of a second late only makes it wobble; issue 41) */
     SK.on = 0;
     return;
   }
@@ -1342,9 +1342,31 @@ static void shake_filter(car_state *c) {
   memcpy(c->cam_view, V, sizeof V);
 }
 
+/* CAMERA SHAKE at the source. CMachine::GetInfoCarCamera turns every view's camera by two small angles on top of its place: CCamSway's (the machine's +0xb7c: Drive
+ * picks an amplitude from its table, +0xc/+0x10/+0x14 by the speed, and makes a pair of waves of the distance driven, +4 and +8) and CCamEff's (+0xb60: the kicks of
+ * bumps, kerbs and hits, +0x14 and +0x18). The setting scales those for the camera's own call only, put back after it: the camera's moves and its following are the
+ * arcade's as they are, only its shake is less. (It replaced a filter on the finished camera, which smoothed the camera's own swings and snapped across them.) */
+static void camera_call(void) {
+  const float s = shake_tenths >= 10 ? 1.0f : shake_tenths / 10.0f;
+  if (s >= 1.0f || M32(STATE) >= 4) { /* (the finish's cameras as the arcade has them; issue 41) */
+    call(f_8982338, 1, P.cam);
+    return;
+  }
+  const uint32_t eff = P.m + 0xb60u, tab = M32(P.m + 0xb7cu);
+  const float e14 = MF(eff + 0x14u), e18 = MF(eff + 0x18u);
+  float amp[3] = { 0, 0, 0 };
+  WF(eff + 0x14u, e14 * s), WF(eff + 0x18u, e18 * s);
+  if (tab)
+    for (uint32_t i = 0; i < 3; ++i) amp[i] = MF(tab + 0xcu + 4u * i), WF(tab + 0xcu + 4u * i, amp[i] * s);
+  call(f_8982338, 1, P.cam);
+  WF(eff + 0x14u, e14), WF(eff + 0x18u, e18);
+  if (tab)
+    for (uint32_t i = 0; i < 3; ++i) WF(tab + 0xcu + 4u * i, amp[i]);
+}
+
 static void read_camera(car_state *c) {
   W32(PLAY_VIEW, (uint32_t)P.view);
-  call(f_8982338, 1, P.cam);
+  camera_call();
   memcpy(c->cam_view, VA(P.cam), sizeof c->cam_view);
   const float *V = c->cam_view;
   for (int j = 0; j < 3; j++) c->cam_pos[j] = -(V[12] * V[4 * j] + V[13] * V[4 * j + 1] + V[14] * V[4 * j + 2]);

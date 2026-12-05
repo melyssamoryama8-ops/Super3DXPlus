@@ -2,6 +2,10 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## Unreleased
+
+- **CAMERA SHAKE turns down the arcade's own shake.** Below 100 % the option used to smooth the finished camera, and that filter took the camera's own quick moves (the chase and roof cameras swing 2 to 3 m fore and aft in a few frames, the race start's cut) for cuts partway through: the view glided, snapped, and glided again, a "warp" in every view at any setting but 100 %, with smooth motion on or off. The option now scales the shake where the arcade makes it, the camera's speed sway (CCamSway) and its kicks from bumps, kerbs and hits (CCamEff), and the camera's path is the arcade's at every setting.
+
 ## 1.2.0
 
 **Versus: protocol 174.** Players on 1.1.2 and earlier cannot race this version (the lobby says VERSION MISMATCH).
