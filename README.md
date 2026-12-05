@@ -139,7 +139,6 @@ Only tested on a Raspberry Pi 5 (8 GB). Other models should work with simple con
 - Bumper/roof camera does not work with unlocked framerates. This is due to massive instability and game breaking bugs it was causing, so this will present at the original 60hz update rate for now. In the future it is going to require rebuilding from the ground up in order to get it working in a stable way.
 - Menu slider animations are buggy.
 - Sometimes, VS battles will hang at the start of a race indefinitely. This issue is hard to reproduce, but if you encounter it, please close the game and upload the log.txt from both machines to the issues page.
-- Headlight flare positions for story rival cars in 10 Outrun are incorrect.
 
 **Oversights:**
 - The Japan build has been tested much less than the Export build, because I can't read Japanese. Please submit an issue if you encounter any issues with the text, with as much information as possible.
