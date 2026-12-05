@@ -119,7 +119,9 @@ void f_89fdfe8(void); /* clMovieSystem::GetRTMovieCarDisp(int, SInfoCarDisp *) *
 /* The time attack courses by course card, with the start each one gets from
  * GetConfigRaceField_TimeAttack(EStage): area and distance; and the arcade's course id
  * (nsMenuCheck::taCourseIDFromMenuOrder of the card's place: ids 5, 7 and 11 have no card). */
-static const struct { uint32_t stage, area; float dist; int id; } COURSES[CAR_COURSES] = {
+/* (len: the course's length in mm where it is not its stage's in TA_LENGTHS, 0 the arcade's; slot1: its ranking slot + 1 where it is not its
+ * stage's, stage - 363, 0 the arcade's) */
+static const struct { uint32_t stage, area; float dist; int id; float len; int slot1; } COURSES[CAR_COURSES] = {
   { 363, 28, 1535000.0f, 0 },   /* TA_C1In: TkC1_In */
   { 364, 36, 2930000.0f, 1 },   /* TA_C1Out: TkGinza_Down */
   { 365, 44, 1095000.0f, 2 },   /* TA_RingLeft: TkN9_In */
@@ -132,11 +134,27 @@ static const struct { uint32_t stage, area; float dist; int id; } COURSES[CAR_CO
   { 372, 59, 390000.0f, 10 },   /* HAKONE_OUTWARD: HkHakone */
   { 374, 55, 3630000.0f, 12 },  /* SYUTOKO_TOKYO: TkTennouzu_Up */
   { 375, 56, 815000.0f, 13 },   /* SYUTOKO_KANAGAWA: TkTokyokou_Down */
+  /* the courses this arcade gave no card (issue 73): yt::GetTimeAttackRaceField's own starts and lengths (0x9789900 by stage, the ramps at
+   * 0x944bfc4). Their enum names say the other way round, but their starts and the old cards' names (menu_p_course_name_05, 07, 10), the
+   * pre-race names (menu_p_pre_course_s05, s08, s10) and routes (cs_sk_wg_e, cs_sk_yh_d) say: */
+  { 368, 18, 2560000.0f, 5 },   /* TA_WanganWest: Wangan line (eastbound), from Daikoku */
+  { 370, 54, 1450000.0f, 7 },   /* TA_K1_Up: Yokohane line Downward, from Shibaura */
+  /* HAKONE_HOMEWARD: Hakone Inbound, the arcade's own: Hakone's usual start (ramp 25, HkBack) to the top, one way (8.3 km) */
+  { 373, 59, 390000.0f, 11 },
+  /* Hakone Outbound, the port's (the arcade has 15 courses): the other way, from the ramp table's other Hakone start, 24 (HkFor: area 61, 380 m
+   * in), down to the bottom, one way: HAKONE_HOMEWARD's stage and length, a ranking slot of its own (15) and a course id after the arcade's (15) */
+  { 373, 61, 380000.0f, 15, 0.0f, 16 },
 };
+/* the course select's 15 cards, in the arcade's menu order (nsMenuCheck::taCourseIDFromMenuOrder): each card's course here */
+static const signed char CARD_COURSE[CAR_COURSES] = { 0, 1, 2, 3, 4, 12, 5, 13, 6, 7, 8, 9, 14, 15, 10, 11 };
 
 int car_course_id(int course) { return course >= 0 && course < CAR_COURSES ? COURSES[course].id : 0; }
+int car_card_course(int card) { return card >= 0 && card < CAR_COURSES ? CARD_COURSE[card] : 0; }
+int car_course_road(int course) { return course == 12 ? 4 : course == 13 ? 5 : course == 14 || course == 15 ? 9 : course >= 0 && course < CAR_CARDS ? course : 0; }
 int car_course_ta_slot(int course) {
-  return course >= 0 && course < CAR_COURSES && COURSES[course].stage - TA_STAGE0 < 15u ? (int)(COURSES[course].stage - TA_STAGE0) : -1;
+  if (course < 0 || course >= CAR_COURSES) return -1;
+  if (COURSES[course].slot1) return COURSES[course].slot1 - 1;
+  return COURSES[course].stage - TA_STAGE0 < 15u ? (int)(COURSES[course].stage - TA_STAGE0) : -1;
 }
 
 /* EAreaId by city (the area names' prefixes): Os 1..9, Hk 58..61, Nk 62..69, Fk 70..73 */
@@ -945,7 +963,15 @@ int car_start(car_state *c, int course, int manual, const car_spec *spec) {
   W32(cfg + CFG_STAGE, COURSES[course].stage);
   W32(cfg + CFG_AREA, COURSES[course].area);
   WF(cfg + CFG_DIST, COURSES[course].dist);
-  WF(cfg + CFG_GOAL, COURSES[course].dist + MF(TA_LENGTHS + 8 * (COURSES[course].stage - TA_STAGE0) + 4));
+  WF(cfg + CFG_GOAL, COURSES[course].dist + (COURSES[course].len > 0.0f ? COURSES[course].len : MF(TA_LENGTHS + 8 * (COURSES[course].stage - TA_STAGE0) + 4)));
+  if (getenv("MT3DX_TA_START")) { /* test: MT3DX_TA_START=<area>,<mm>: the time attack starts there (where a road runs, how long an area is) */
+    unsigned a = 0;
+    float dmm = 0;
+    if (sscanf(getenv("MT3DX_TA_START"), "%u,%f", &a, &dmm) == 2) {
+      W32(cfg + CFG_AREA, a), WF(cfg + CFG_DIST, dmm), WF(cfg + CFG_GOAL, dmm + 2000000.0f);
+      fprintf(stderr, "ta start test: area %u at %.0f mm\n", a, (double)dmm);
+    }
+  }
 #ifdef WMMT_EGL
   if (getenv("WMMT_TA_GOAL")) /* test: the goal this many m from the start */
     WF(cfg + CFG_GOAL, COURSES[course].dist + 1000.0f * (float)atof(getenv("WMMT_TA_GOAL")));
@@ -2005,7 +2031,7 @@ void car_update(car_state *c, const car_input *in) {
     }
     target = held;
   }
-  if (filt_on) {
+  if (filt_on && !in->direct) {
     /* filtered: first the counter-steer mapping (while the car slides, a push towards the way it is going is bent towards its cube); then a first-order
      *
      * lag, its time constant from SMOOTH */

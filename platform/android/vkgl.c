@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FRAMES 2
 #define MAX_ATTR 8
@@ -55,6 +56,31 @@ static void logf_(const char *fmt, ...) {
   vfprintf(stderr, fmt, a);
   fputc('\n', stderr);
   va_end(a);
+}
+
+/* a driver call that held its thread VKGL_SLOW_MS (40) or more said in the log, with what it was: a phone's freeze then names its cause (issue 77: an Adreno 725's
+ * frames held 0.9 s when render_hq's targets were made again, an Adreno 740's not at all) */
+static double slow_ms = -1.0;
+static double vk_now(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (double)t.tv_sec * 1e3 + (double)t.tv_nsec * 1e-6;
+}
+static double slow_t0(void) {
+  if (slow_ms < 0.0) slow_ms = getenv("VKGL_SLOW_MS") ? atof(getenv("VKGL_SLOW_MS")) : 40.0;
+  return vk_now();
+}
+static void slow_said(double t0, const char *fmt, ...) {
+  static int n;
+  double ms = vk_now() - t0;
+  if (ms < slow_ms || n >= 400) return;
+  n++;
+  char what[160];
+  va_list a;
+  va_start(a, fmt);
+  vsnprintf(what, sizeof what, fmt, a);
+  va_end(a);
+  logf_("slow: %s, %.0f ms%s", what, ms, n == 400 ? " (no more of these)" : "");
 }
 
 #define VKCHECK(x)                                                         \
@@ -353,6 +379,7 @@ static VkImageView view_new(const vimg *im, int sampled, int levels) {
  * never kept */
 static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int samples, int sampled, int transient,
                        VkComponentMapping swz) {
+  double t0 = slow_t0();
   vimg *im = xcalloc(1, sizeof *im);
   im->mem.block = -1;
   im->fmt = fmt, im->w = w, im->h = h, im->levels = levels, im->layers = layers, im->samples = samples;
@@ -408,6 +435,7 @@ static vimg *image_new(VkFormat fmt, int w, int h, int levels, int layers, int s
     im->view = view_new(im, 1, 1);
   }
   if (!comp && layers == 1) im->att = view_new(im, 0, 1);
+  slow_said(t0, "image %d x %d, format %d, %d samples%s", w, h, fmt, samples, im->transient ? ", lazy" : "");
   return im;
 }
 
@@ -842,8 +870,10 @@ static void submit(VkCommandBuffer *cmds, uint32_t n, VkSemaphore wait, VkSemaph
   if (wait) si.waitSemaphoreCount = 1, si.pWaitSemaphores = &wait, si.pWaitDstStageMask = &stage;
   if (signal) si.signalSemaphoreCount = 1, si.pSignalSemaphores = &signal;
   pthread_mutex_lock(&D.qlock);
+  double t0 = slow_t0();
   VKCHECK(vkQueueSubmit(D.q, 1, &si, fence));
   pthread_mutex_unlock(&D.qlock);
+  slow_said(t0, "submit of %u command buffers", n);
 }
 
 /* the loading thread's uploads to the GPU and done with: what it made is the game's to use */
@@ -1900,7 +1930,9 @@ static VkFramebuffer fb_get(int compat, const VkImageView *v, int n, int w, int 
   memset(e, 0, sizeof *e);
   e->compat = compat, e->w = w, e->h = h;
   memcpy(e->v, v, (size_t)n * sizeof *v);
+  double t0 = slow_t0();
   VKCHECK(vkCreateFramebuffer(D.dev, &ci, NULL, &e->fb));
+  slow_said(t0, "framebuffer %u x %u", ci.width, ci.height);
   VkFramebuffer fb = e->fb;
   pthread_mutex_unlock(&D.fblock);
   return fb;
@@ -2085,6 +2117,7 @@ static VkPipeline pipeline_make(const pkey *k, vprog *p) {
   ci.layout = playout[p->n_samp];
   ci.renderPass = cp->rp;
   VkPipeline pl = VK_NULL_HANDLE;
+  double t0 = slow_t0();
   if (getenv("VKGL_DEBUG")) logf_("pipeline for %s, compat %d, flip %d%s", p->key, k->compat, k->flip, ctx()->loader ? ", loader" : "");
   VkResult r = getenv("VKGL_TEST_ALT") && !p->alt ? VK_ERROR_INITIALIZATION_FAILED /* (the second try tested) */
                                                   : vkCreateGraphicsPipelines(D.dev, D.pcache, 1, &ci, NULL, &pl);
@@ -2101,6 +2134,7 @@ static VkPipeline pipeline_make(const pkey *k, vprog *p) {
       pl = VK_NULL_HANDLE;
     }
   }
+  slow_said(t0, "pipeline for %s, compat %d", p->key, k->compat);
   return pl;
 }
 
@@ -2685,7 +2719,9 @@ static int acquire(void) {
     S.acquired = 1;
     return 1;
   }
+  double t0 = slow_t0();
   VkResult r = vkAcquireNextImageKHR(D.dev, S.chain, UINT64_MAX, RP_F->acquire, VK_NULL_HANDLE, &S.cur);
+  slow_said(t0, "acquire of a screen image");
   if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) {
     S_out_of_date = 1;
     return 0;
@@ -2897,7 +2933,9 @@ static void replay(VkCommandBuffer cmd, int final) {
 static void frame_begin(void) {
   F = &FR[D.serial % FRAMES];
   if (F->submitted) {
+    double t0 = slow_t0();
     VKCHECK(vkWaitForFences(D.dev, 1, &F->fence, VK_TRUE, UINT64_MAX));
+    slow_said(t0, "wait for the GPU (frame %llu)", (unsigned long long)D.serial);
     VKCHECK(vkResetFences(D.dev, 1, &F->fence));
     F->submitted = 0;
   }
@@ -2941,7 +2979,9 @@ static void flush_rec(vframe *f, rec_t *r, int final, int present) {
   bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
   VKCHECK(vkBeginCommandBuffer(f->cmd, &bi));
   RP = r, RP_F = f;
+  double t0 = slow_t0();
   replay(f->cmd, final);
+  slow_said(t0, "replay of %zu passes", r->n_ops);
   RP = NULL, RP_F = NULL;
   VKCHECK(vkEndCommandBuffer(f->cmd));
   cmds[n++] = f->cmd;
@@ -2963,8 +3003,10 @@ static int present_now(vframe *f) {
     pi.pSwapchains = &S.chain;
     pi.pImageIndices = &S.cur;
     pthread_mutex_lock(&D.qlock);
+    double t0 = slow_t0();
     VkResult pr = vkQueuePresentKHR(D.q, &pi);
     pthread_mutex_unlock(&D.qlock);
+    slow_said(t0, "present");
     if (pr == VK_ERROR_OUT_OF_DATE_KHR) r = 1;
     else if (pr != VK_SUCCESS && pr != VK_SUBOPTIMAL_KHR) r = -1;
   }
@@ -2993,9 +3035,11 @@ static void *submit_thread(void *arg) {
 /* the frame handed on, if any, through: the submit thread is idle after it (before anything waits for the GPU or changes the screen) */
 static void submit_idle(void) {
   if (W.on != 1) return;
+  double t0 = slow_t0();
   pthread_mutex_lock(&W.m);
   while (W.busy) pthread_cond_wait(&W.cv, &W.m);
   pthread_mutex_unlock(&W.m);
+  slow_said(t0, "the game's wait for the submit thread");
 }
 
 static int submit_thread_on(void) {
