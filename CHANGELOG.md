@@ -5,6 +5,8 @@ What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explana
 ## Unreleased
 
 - **CAMERA SHAKE turns down the arcade's own shake.** Below 100 % the option used to smooth the finished camera, and that filter took the camera's own quick moves (the chase and roof cameras swing 2 to 3 m fore and aft in a few frames, the race start's cut) for cuts partway through: the view glided, snapped, and glided again, a "warp" in every view at any setting but 100 %, with smooth motion on or off. The option now scales the shake where the arcade makes it, the camera's speed sway (CCamSway) and its kicks from bumps, kerbs and hits (CCamEff), and the camera's path is the arcade's at every setting.
+- **Touch: free drive's votes have a back key (issue 95).** The area vote and the time of day vote had no way back on a touch screen; free drive now shows the top bar's back key on both (the time of day back to the area, the area out to the game mode select), as a pad's or a keyboard's BACK already did. A versus' votes still have none.
+- **FREE DRIVE's key with a pad or a keyboard too.** The game mode select shows it at the right end of the bottom bar (where the course select has TRAFFIC), and up or down starts free drive as well as VIEW; a click on the key does too.
 
 ## 1.2.0
 

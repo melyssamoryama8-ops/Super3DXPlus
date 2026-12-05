@@ -6758,11 +6758,11 @@ static int ch_hit(const menu_state *m, const float *r) {
 /* where the key is: the touch HUD's bar has its keys either side of the middle (the key in the middle); the arcade bar's glyphs are on its left, the key at its right end */
 static const float TRAFFIC_RIGHT[4] = { 486, 407.5f, 130, 35 };
 static const float *traffic_key(void) { return hud_style() == HUD_STYLE_TOUCH ? CH_KEY : TRAFFIC_RIGHT; }
-/* ---- the game mode select's FREE DRIVE key (issue 90): the touch HUD's bar, in its middle, as the course select's TRAFFIC. A pad's VIEW starts it;
- * a touch screen had nothing that sends VIEW. The arcade HUD's bar (a pad, a keyboard) keeps it hidden. ---- */
-static int free_key_on(const menu_state *m) { return hud_style() == HUD_STYLE_TOUCH && m->screen == MENU_GAME; }
+/* ---- the game mode select's FREE DRIVE key (issue 90): where the course select's TRAFFIC is, the touch HUD's bar's middle or the arcade bar's right end. A tap or
+ * a click on it starts free drive, and so do a pad's or a keyboard's VIEW, up and down (the select's discs go left and right only). ---- */
+static int free_key_on(const menu_state *m) { return m->screen == MENU_GAME; }
 static void draw_free_key(float screen_w, float screen_h) {
-  const float k = 1.6f, *r = CH_KEY;
+  const float k = 1.6f, *r = traffic_key();
   const char *t = "FREE DRIVE";
   float px = 3.0f;
   hud_ui_begin(screen_w, screen_h);
@@ -11383,7 +11383,7 @@ static void draw_vs_area(const menu_state *m, int clock, int bars, float screen_
   if (m->vs.free) draw_topbar(bars, fade, &mes); /* (free drive: no time limit, the infinity) */
   else draw_topbar_timed(bars, fade, &mes), vs_timer(m->vs.timer, bars, fade);
   draw_bottom(bars, fade);
-  if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, 0);
+  if (!m->vs.voted && m->vs.area_final < 0) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, m->vs.free); /* (the touch screen's back key: free drive's only, back out to the game mode select; a versus has no way back from its vote, issue 95) */
   draw_vs_omakase(m, screen_w, screen_h);
   if (m->vs.timer == 0 && m->vs.area_final < 0) draw_wait(0, m->t, fade); /* (the time up: waiting on the others, dimmed) */
 }
@@ -11641,7 +11641,7 @@ static int menu_pointer(const menu_state *m, menu_in *in) {
   }
     if (m->screen == MENU_GAME || m->screen == MENU_VS_SEL || m->screen == MENU_MODE || m->screen == MENU_COURSE ||
       m->screen == MENU_TEN_COURSE) {
-    if ((m->screen == MENU_COURSE && ch_hit(m, traffic_key())) || (free_key_on(m) && ch_hit(m, CH_KEY))) { /* (TRAFFIC; FREE DRIVE, issue 90) */
+    if ((m->screen == MENU_COURSE && ch_hit(m, traffic_key())) || (free_key_on(m) && ch_hit(m, traffic_key()))) { /* (TRAFFIC; FREE DRIVE, issue 90) */
       in->view = 1;
       return 1;
     }
@@ -12524,7 +12524,7 @@ static void step(menu_state *m) {
       return;
     }
   }
-  if (m->screen == MENU_GAME && in.view) { /* (whichever mode is chosen) */
+  if (m->screen == MENU_GAME && (in.view || in.dy)) { /* (whichever mode is chosen; VIEW, up or down, or the FREE DRIVE key) */
     /* FREE DRIVE (experimental, hidden: the view button on the game mode select, whichever mode is chosen): a versus game of this machine alone (app.c vs_menu), the area and
      * the time of day voted for, then 999 km and on (app.c moves the goal): no time limit, the versus' traffic, the route free at every junction (CBranch: the side of the road the leader crosses on) */
     snd_menu(SND_TIME_EXTEND); /* (system_se/turning6, the checkpoint's TIME EXTEND) */
@@ -13174,7 +13174,7 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     /* the screen fades in from the course select's black */
     if (m->t < FADE && !m->deciding) fade = (float)(m->t + 1) / FADE;
     draw_day_select(m, clock, fade, bars);
-    if (!m->deciding && !(m->vs.day && m->vs.day_voted)) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, !m->vs.day);
+    if (!m->deciding && !(m->vs.day && m->vs.day_voted)) hud_draw_menu_keys(screen_w, screen_h, m->key_held, 1, !m->vs.day || (m->vs.free && m->vs.day_final < 0)); /* (the time of day vote: back to the area in free drive only, issue 95) */
     if (m->vs.day) draw_vs_omakase(m, screen_w, screen_h);
     if (m->flash) anm_fill(1, 1, 1, (float)m->flash / FLASH_LEN); /* back from the race's pause menu */
     return;
