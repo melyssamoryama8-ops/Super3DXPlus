@@ -6372,7 +6372,7 @@ void app_frame(float dt) {
   pend_up |= in.shift_up, pend_down |= in.shift_down;
   if (in.gear) pend_gear = in.gear;
   in.shift_up = pend_up, in.shift_down = pend_down, in.gear = pend_gear;
-  { static int ev = -2; if (ev == -2) ev = getenv("MT3DX_SHAKE") ? atoi(getenv("MT3DX_SHAKE")) : -1; int sh = ev >= 0 ? ev : G.menu.cam_shake; /* (the roof view is the arcade's own camera in smooth motion too: not blended between steps (interp_alpha below), and not held on the car, so its shake is as at 60 Hz, by this option) */ car_shake(sh), car_shake_slow(0); } /* (MT3DX_SHAKE=n: this run's camera shake, whatever the option says) */
+  { static int ev = -2; if (ev == -2) ev = getenv("MT3DX_SHAKE") ? atoi(getenv("MT3DX_SHAKE")) : -1; int sh = ev >= 0 ? ev : G.menu.cam_shake; /* (the roof view is the arcade's own camera in smooth motion too: not blended between steps (interp_alpha below), and not held on the car, so its shake is as at 60 Hz, by this option) */ car_shake(sh), car_shake_slow(0), car_cam_split(G.interp); } /* (MT3DX_SHAKE=n: this run's camera shake, whatever the option says) */
   if (G.flash_on && (G.car.lamp_tick - G.flash_t0) / 6 >= 6) G.flash_on = 0; /* (three blinks of 0.2 s: off 0.1 s, on 0.1 s) */
   in.flash = G.flash_on && !G.paused && ((G.car.lamp_tick - G.flash_t0) / 6) % 2 == 0;
   for (int i = 0; i < steps; ++i) {
@@ -6604,7 +6604,7 @@ void app_frame(float dt) {
   double t1 = now_ms();
 
   /* smooth motion: the poses drawn are the blend between the last two steps (put back below) */
-  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !frozen && !G.goal_hold && !G.camera ? G.interp_acc : 1.0f; /* (the roof view, camera 1, is drawn at each step as it is: the arcade's camera, shake and all, which blending and the lock on the car both took away or made jump) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
+  G.interp_alpha = G.interp && pose_prev_ok && !G.paused && !frozen && !G.goal_hold ? G.interp_acc : 1.0f; /* (the roof view too: its camera is blended without its shake, which is put back on as the newest step has it, car_cam_split) */ /* (a movie's cameras and cars too: its cuts are jumps, left as they are) */
   if (G.interp_alpha < 1.0f) {
     car_pose blended;
     pose_get(&G.car, &pose_real);
@@ -6647,6 +6647,12 @@ void app_frame(float dt) {
   render_hq_view(c->cam_near, G.view_far, tanf(fovy * 0.5f) * aspect, tanf(fovy * 0.5f));
   mat4 view;
   memcpy(view.m, c->cam_view, sizeof view.m);
+  if (!movie && c->view == CAR_VIEW_ROOF && c->cam_shake[0] > 0.5f && (c->cam_shake[0] != 1.0f || c->cam_shake[4] != 1.0f || c->cam_shake[8] != 1.0f || c->cam_shake[1] != 0.0f || c->cam_shake[2] != 0.0f || c->cam_shake[5] != 0.0f)) {
+    /* smooth motion's roof view: the shake on the blended camera, about its eye (R' = D R; the eye kept) */
+    const float *D = c->cam_shake, *m = c->cam_view;
+    for (int k = 0; k < 4; ++k)
+      for (int r = 0; r < 3; ++r) view.m[4 * k + r] = D[3 * r] * m[4 * k] + D[3 * r + 1] * m[4 * k + 1] + D[3 * r + 2] * m[4 * k + 2];
+  }
   mat4 vp = mat4_mul(proj, view);
   mat4 ident = mat4_identity();
   mat4 car_m;

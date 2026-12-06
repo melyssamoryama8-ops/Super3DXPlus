@@ -2,6 +2,13 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
+## 1.2.2
+
+**Versus: protocol 174, as 1.2.0 and 1.2.1:** they all race each other. **Updating:** no data is converted again; the setup's update only builds the game.
+
+- **The roof (bumper) view is smooth again with smooth motion.** It had been drawn unblended at each 60 Hz step since 1.0, because blending it made the eye jump a metre or more fore and aft. Those jumps were never the arcade's: its roof camera is rigid on the car (CMachine::GetInfoCarCamera: the car's place plus its body's turn of a fixed offset), but its view matrix is a few parts in 10000 off a true rotation (unnormalised cross products), and the port took the eye from it as -Rᵀt, which multiplies that error by the camera's distance from the world's origin (up to 180000 units on the Wangan): metres. At 60 Hz the matrix was drawn as it is and nothing showed; the blend rebuilt the view from that eye. The camera's matrices are now made a true rotation about the eye they really have (solved in double), so every view's camera place is exact (the sky, the draw distances and the mirror use it too), and the roof view is blended between steps like the chase view: in a 120 Hz test, no frame-to-frame jump over 1 cm, where there were 37 over 10 cm.
+- **The roof view keeps the arcade's shake in smooth motion.** Its camera is blended without its shake (CCamSway's sway and CCamEff's kicks, set by CAMERA SHAKE), and the shake is put back on at each frame as the newest step has it: the arcade's crisp 60 Hz shake on a smooth camera, where a blended shake was a slow wobble.
+
 ## 1.2.1
 
 A hotfix for 1.2.0. **Versus: protocol 174, as 1.2.0:** 1.2.0 and 1.2.1 race each other. **Updating:** no data is converted again; the setup's update only builds the game.
