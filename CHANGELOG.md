@@ -2,10 +2,14 @@
 
 What Super3DX+ adds or changes compared with [Re3DX+](NOTICE.md). Longer explanations are in `docs/`.
 
-## Unreleased
+## 1.2.1
 
+A hotfix for 1.2.0. **Versus: protocol 174, as 1.2.0:** 1.2.0 and 1.2.1 race each other. **Updating:** no data is converted again; the setup's update only builds the game.
+
+- **Android: crashes mid-race on some phones (issue 77).** The Android player's graphics layer (OpenGL ES on Vulkan) destroyed a render target's framebuffers the moment the target was deleted, while the frame before, or the one being drawn on its own thread, could still be using them. Undefined in Vulkan: most drivers let it by, an Adreno 725 on its 1.1.128 driver crashed. 1.2.0 made it common, as NEON GLOW's buffers are made again with the picture's whenever the quality governor changes its scale. The framebuffers now go once the GPU is done with the frames that used them, as their images already did.
+- **The works sticker's icon on the Export version (issue 77).** The sticker select's works colours showed no icon (or another picture) on the Export version: the maker's icon was asked for by the Japan version's picture numbers.
 - **CAMERA SHAKE turns down the arcade's own shake.** Below 100 % the option used to smooth the finished camera, and that filter took the camera's own quick moves (the chase and roof cameras swing 2 to 3 m fore and aft in a few frames, the race start's cut) for cuts partway through: the view glided, snapped, and glided again, a "warp" in every view at any setting but 100 %, with smooth motion on or off. The option now scales the shake where the arcade makes it, the camera's speed sway (CCamSway) and its kicks from bumps, kerbs and hits (CCamEff), and the camera's path is the arcade's at every setting.
-- **Touch: free drive's votes have a back key (issue 95).** The area vote and the time of day vote had no way back on a touch screen; free drive now shows the top bar's back key on both (the time of day back to the area, the area out to the game mode select), as a pad's or a keyboard's BACK already did. A versus' votes still have none.
+- **Touch: free drive's votes have a back key (issue 95).** The area vote and the time of day vote had no way back on a touch screen; free drive now shows the top bar's back key on both (the time of day back to the area, the area out to the game mode select), as a pad's or a keyboard's BACK already did. A versus' votes still have none, and its HP screen no longer shows one either (back did nothing there).
 - **FREE DRIVE's key with a pad or a keyboard too.** The game mode select shows it at the right end of the bottom bar (where the course select has TRAFFIC), and up or down starts free drive as well as VIEW; a click on the key does too.
 
 ## 1.2.0

@@ -9038,16 +9038,18 @@ static int name_is(const char *s, const char *pre, int whole) {
   return !*pre && (!whole || !*s);
 }
 
-/* the works colours' picture: the car's maker's (get_car_data + 0: menu_p_tg_tune_vinyl_maker_*) */
+/* the works colours' picture: the car's maker's (get_car_data + 0: menu_p_tg_tune_vinyl_maker_*). The Japan version's ids, as JID() gives them to this build: the
+ * bare numbers were the Japan version's, and on the Export version they named other sprites, so the works sticker had no icon there (issue 77) */
 static int vinyl_works_icon(const menu_state *m) {
+  static const int MAKER_ICON[5] = { JID(0x1cc3), JID(0x1cc4), JID(0x1cc5), JID(0x1cc6), JID(0x1cc7) }; /* maz, mit, nis, sub, toy */
   const char *p = CARDB_PACKS[chosen_car(m, m->car)->colors[0].pack];
-  if (name_is(p, "nis_R35", 0) || name_is(p, "gem", 0)) return 0x1cc2;
-  if (name_is(p, "nis_SELEN", 1)) return 0x1cc8;
-  if (name_is(p, "nis_KPGC10", 1)) return 0x1cc9;
+  if (name_is(p, "nis_R35", 0) || name_is(p, "gem", 0)) return JID(0x1cc2);
+  if (name_is(p, "nis_SELEN", 1)) return JID(0x1cc8);
+  if (name_is(p, "nis_KPGC10", 1)) return JID(0x1cc9);
   static const char *const MK[5] = { "maz", "mit", "nis", "sub", "toy" };
   for (int k = 0; k < 5; ++k)
-    if (name_is(p, MK[k], 0)) return 0x1cc3 + k;
-  return 0x1cc2;
+    if (name_is(p, MK[k], 0)) return MAKER_ICON[k];
+  return JID(0x1cc2);
 }
 
 static void tg_vinyl_open(menu_state *m) {
@@ -13099,7 +13101,9 @@ void menu_draw(const menu_state *m, float screen_w, float screen_h, void (*draw3
     if (m->t < FADE && !m->deciding) fade = (float)(m->t + 1) / FADE;
     draw_setting(m, clock, draw3d, ctx, bars);
     /* (the balance keys whenever the tune can be split: FULL TUNE's, a story tune's of 20 or more) */
-    if (!m->deciding) hud_draw_menu_keys(screen_w, screen_h, m->key_held, m->tune_full[m->maker][menu_slot(m)] || st_rebalance_ok(m), 1);
+    if (!m->deciding)
+      hud_draw_menu_keys(screen_w, screen_h, m->key_held, m->tune_full[m->maker][menu_slot(m)] || st_rebalance_ok(m),
+                         !m->vs.tuning || (m->vs.free && !m->vs.tuned)); /* (the back key where back goes somewhere: not on a versus' HP screen, where it does nothing; free drive's goes back to its time of day vote) */
     if (m->tune_confirm && !m->deciding) draw_tune_confirm(m, screen_w, screen_h);
     if (m->vs.tuning && m->vs.tune_timer == 0) anm_fill(0, 0, 0, 1), draw_wait(1, m->t, 1); /* (the 15 seconds up: black, Please wait!, till the cars come in) */
     anm_fill(0, 0, 0, 1.0f - fade);

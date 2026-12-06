@@ -451,7 +451,7 @@ typedef struct {
 static dead_t *dead;
 static size_t n_dead, cap_dead;
 
-static void fb_cache_forget(VkImageView v);
+static void fb_cache_forget(VkImageView v, uint64_t serial);
 
 static void dead_add(int kind, void *p, uint64_t h, uint64_t serial) {
   pthread_mutex_lock(&D.lock);
@@ -461,6 +461,7 @@ static void dead_add(int kind, void *p, uint64_t h, uint64_t serial) {
 }
 
 static void image_free_now(vimg *im) {
+  if (im->att) fb_cache_forget(im->att, 0); /* (any the submit thread made again for a frame recorded before the drop: the GPU is past it now) */
   if (im->view) vkDestroyImageView(D.dev, im->view, NULL);
   if (im->att) vkDestroyImageView(D.dev, im->att, NULL);
   if (!im->swapchain) {
@@ -472,11 +473,11 @@ static void image_free_now(vimg *im) {
   free(im);
 }
 
-/* (the image's framebuffers go now: no pass is made with them after this) */
+/* (the image and its framebuffers go once the GPU is past the last frame that used it) */
 static void image_drop(vimg *im) {
   if (!im) return;
-  if (im->att) fb_cache_forget(im->att);
   uint64_t s = im->serial > D.serial ? im->serial : D.serial;
+  if (im->att) fb_cache_forget(im->att, s);
   dead_add(DEAD_IMAGE, im, 0, s);
 }
 
@@ -1938,19 +1939,34 @@ static VkFramebuffer fb_get(int compat, const VkImageView *v, int n, int w, int 
   return fb;
 }
 
-/* (when the view is destroyed: the GPU is done with its framebuffers) */
-static void fb_cache_forget(VkImageView view) {
-  pthread_mutex_lock(&D.fblock);
-  for (size_t i = 0; i < n_fbs;) {
-    fbent *e = &fbs[i];
-    if (e->v[0] == view || e->v[1] == view || e->v[2] == view) {
-      vkDestroyFramebuffer(D.dev, e->fb, NULL);
-      *e = fbs[--n_fbs];
-    } else {
-      i++;
+/* the view's framebuffers out of the cache (no pass is made with them after this). Destroyed once the GPU is past the frame `serial` (the last that may
+ * use them), or now with serial 0 (the device idle). They went at once, though the frame before, or this one, could still be on the GPU (or being
+ * replayed on the submit thread) with them in its passes: undefined in Vulkan, which most drivers let by and the Adreno 725's 1.1.128 crashed on, a
+ * render target remade mid-race (the governor's scale steps, NEON GLOW's buffers with them; issue 77) */
+static void fb_cache_forget(VkImageView view, uint64_t serial) {
+  VkFramebuffer gone[16];
+  int n = 0;
+  for (;;) {
+    pthread_mutex_lock(&D.fblock);
+    for (size_t i = 0; i < n_fbs && n < 16;) {
+      fbent *e = &fbs[i];
+      if (e->v[0] == view || e->v[1] == view || e->v[2] == view) {
+        gone[n++] = e->fb;
+        *e = fbs[--n_fbs];
+      } else {
+        i++;
+      }
     }
+    int more = 0;
+    for (size_t i = 0; i < n_fbs && !more; ++i) more = fbs[i].v[0] == view || fbs[i].v[1] == view || fbs[i].v[2] == view;
+    pthread_mutex_unlock(&D.fblock);
+    for (int k = 0; k < n; ++k) {
+      if (serial) dead_add(DEAD_FB, NULL, (uint64_t)(uintptr_t)gone[k], serial);
+      else vkDestroyFramebuffer(D.dev, gone[k], NULL);
+    }
+    n = 0;
+    if (!more) break;
   }
-  pthread_mutex_unlock(&D.fblock);
 }
 
 /* ---- pipelines, by the state a draw has ---- */
@@ -3116,12 +3132,12 @@ int vkgl_present(void) {
 static void screen_free(void) {
   vkDeviceWaitIdle(D.dev);
   for (uint32_t i = 0; i < S.n; ++i) {
-    if (S.img[i]->att) fb_cache_forget(S.img[i]->att);
+    if (S.img[i]->att) fb_cache_forget(S.img[i]->att, 0);
     if (S.img[i]->swapchain) {
       vkDestroyImageView(D.dev, S.img[i]->att, NULL);
       free(S.img[i]);
     } else {
-      fb_cache_forget(S.img[i]->att);
+      fb_cache_forget(S.img[i]->att, 0);
       image_free_now(S.img[i]);
     }
   }
@@ -3129,8 +3145,8 @@ static void screen_free(void) {
   S.img = NULL;
   S.n = 0;
   S.compat = -1;
-  if (S.ms) fb_cache_forget(S.ms->att), image_free_now(S.ms), S.ms = NULL;
-  if (S.depth) fb_cache_forget(S.depth->att), image_free_now(S.depth), S.depth = NULL;
+  if (S.ms) fb_cache_forget(S.ms->att, 0), image_free_now(S.ms), S.ms = NULL;
+  if (S.depth) fb_cache_forget(S.depth->att, 0), image_free_now(S.depth), S.depth = NULL;
   S.acquired = 0;
 }
 
