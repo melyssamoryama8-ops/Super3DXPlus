@@ -890,6 +890,41 @@ def ask_gemballa(info, given=None):
         say("\nThat folder will not do: " + why)
 
 
+def move_aside(dest):
+    """rename a game folder out of the way of its new build: the path it went to, or None while something holds it (Windows will not move a folder a running game,
+    an Explorer window or a command window has open, issue 97). A leftover .old that could not be deleted gets a new name beside it, not a failed move onto it."""
+    for i in range(1, 100):
+        old = dest + (".old" if i == 1 else ".old%d" % i)
+        shutil.rmtree(old, ignore_errors=True)
+        if os.path.exists(old):
+            continue
+        try:
+            os.replace(dest, old)
+            return old
+        except OSError:
+            return None
+    return None
+
+
+def folder_movable(dest):
+    """whether a game folder can be moved now (renamed and put straight back)"""
+    import time
+    tmp = dest + ".check"
+    if os.path.exists(tmp):
+        return False
+    try:
+        os.replace(dest, tmp)
+    except OSError:
+        return False
+    for _ in range(50):
+        try:
+            os.replace(tmp, dest)
+            return True
+        except OSError:
+            time.sleep(0.1)
+    sys.exit("The game folder was moved to %s for a moment and could not be put back: rename it back to %s by hand." % (tmp, dest))
+
+
 def wizard(folder, opt, jobs, full=False, gem_arg=None):
     target = "windows" if os.name == "nt" else "macos" if platform.system() == "Darwin" else "linux"
     total = 4
@@ -1029,6 +1064,11 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
             say("Your saves in its `save` folder are kept: they are copied into the new build.")
         if not yes("\nReady. Start the build now? (about an hour; nothing to click once it starts)"):
             return 1
+        while os.path.isdir(dest) and not folder_movable(dest):  # (found now, not after the hour: the new build replaces this folder at the end; issue 97)
+            say("\nThe earlier build in\n\n    %s\n\nis in use, so the new one could not replace it at the end. "
+                "Close the game, any File Explorer window showing that folder, and any command window opened in it." % dest)
+            if not yes("Check again?"):
+                return 1
     step(3, total, "build the player" if can_update else "convert the data and build the game (about an hour; nothing to click)")
     t0 = time.time()
     log = os.path.join(ROOT, "build", "logs", "setup-%s.txt" % time.strftime("%Y%m%d-%H%M%S"))
@@ -1070,11 +1110,19 @@ def wizard(folder, opt, jobs, full=False, gem_arg=None):
         pk = os.path.join(built, "package")
         old = None
         if os.path.isdir(dest):  # replace the earlier build, keeping its saves
-            old = dest + ".old"
-            shutil.rmtree(old, ignore_errors=True)
-            if os.path.isdir(os.path.join(dest, "save")):
-                shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
-            os.replace(dest, old)
+            while True:
+                if os.path.isdir(os.path.join(dest, "save")):  # (again on each try: the game may have saved since)
+                    shutil.copytree(os.path.join(dest, "save"), os.path.join(pk, "save"), dirs_exist_ok=True)
+                old = move_aside(dest)
+                if old:
+                    break
+                say("\nThe new build is finished, but the earlier one in\n\n    %s\n\ncannot be moved out of the way: something is using it. "
+                    "Close the game, any File Explorer window showing that folder, and any command window opened in it, then try again." % dest)
+                if not yes("Try again now?"):
+                    say("\nYour earlier build and its saves are untouched. The new build is in\n\n    %s\n\n"
+                        "To finish by hand: rename the old folder, then move that `package` folder to\n\n    %s\n\n"
+                        "and copy the `save` folder from the old build into it." % (pk, dest))
+                    return 1
         os.replace(pk, dest)
         write_info(dest, md5, region, game)
         if old:
