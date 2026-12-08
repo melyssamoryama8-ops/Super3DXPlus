@@ -151,3 +151,5 @@ MIT (`LICENSE`), keeping Re3DX+'s copyright. Game content is not covered and not
 - **Super3DX+**: developed by [smolderyguest](https://github.com/smolderyguest).
 - **Re3DX+** by [Allannn-sudo](https://github.com/Allannn-sudo): the original conversion effort, including the static recompilation of the physics and the first rewrite of rendering, menus, HUD, sound and data converters (MIT).
 - **libretro / Lakka-LibreELEC**: reference for the Pi's composite output and filtering method.
+
+
